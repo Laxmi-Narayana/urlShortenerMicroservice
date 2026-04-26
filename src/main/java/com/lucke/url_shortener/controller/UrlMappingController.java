@@ -1,5 +1,6 @@
 package com.lucke.url_shortener.controller;
 
+import com.lucke.url_shortener.model.dto.AuthUserDTO;
 import com.lucke.url_shortener.model.dto.UrlMappingDTO;
 import com.lucke.url_shortener.model.request.UrlMappingRequest;
 import com.lucke.url_shortener.service.ClickCountService;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController()
@@ -31,7 +33,7 @@ public class UrlMappingController {
                 .build();
     }
 
-    @GetMapping("/urls/{shortCode}")
+    @GetMapping("/public/urls/{shortCode}")
     public ResponseEntity<UrlMappingDTO> getUrl(@PathVariable String shortCode) {
         UrlMappingDTO dto = urlMappingService.getUrlMappingByShortCode(shortCode);
         return ResponseEntity.ok(dto);
@@ -47,9 +49,10 @@ public class UrlMappingController {
 
     @GetMapping("/urls")
     public ResponseEntity<Page<UrlMappingDTO>> getAllUrls(
+            @AuthenticationPrincipal AuthUserDTO authUserDTO,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(urlMappingService.getAllUrls(page, size));
+        return ResponseEntity.ok(urlMappingService.getAllUrls(authUserDTO.getUserId(),page, size));
     }
 
     @DeleteMapping("/urls/{shortCode}")

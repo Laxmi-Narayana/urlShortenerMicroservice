@@ -19,6 +19,7 @@ import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -79,7 +80,18 @@ public class UrlMappingServiceImpl implements UrlMappingService {
             }
         }
 
+        Long currentUserId;
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (principal instanceof Long) {
+            currentUserId = (Long) principal;
+        } else {
+            // If it's a String (username), we might need to convert it or log an error
+            // This is a safety net
+            currentUserId = Long.parseLong(principal.toString());
+        }
+        System.out.println(currentUserId);
         UrlMapping entity = new UrlMapping();
+        entity.setUserId(currentUserId);
         entity.setOriginalUrl(request.getOriginalUrl());
         entity.setExpiresAt(
                 request.getExpiresAt()!=null
@@ -119,8 +131,8 @@ public class UrlMappingServiceImpl implements UrlMappingService {
     }
 
     @Override
-    public Page<UrlMappingDTO> getAllUrls(int page, int size) {
-        return urlMappingRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page,size))
+    public Page<UrlMappingDTO> getAllUrls(Long userId,int page, int size) {
+        return urlMappingRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
                 .map(this::toDTO);
     }
 

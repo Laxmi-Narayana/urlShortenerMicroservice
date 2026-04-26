@@ -17,6 +17,8 @@ public interface UrlMappingRepository extends JpaRepository<UrlMapping, Long> {
     boolean existsByShortCode(String shortCode);
     Page<UrlMapping> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    Page<UrlMapping> findByUserIdOrderByCreatedAtDesc(Long userId,Pageable pageable);
+
     @Modifying
     @Query("update UrlMapping u set u.clickCount = u.clickCount + 1 where u.shortCode = :shortCode")
     void incrementClickCount(@Param("shortCode") String shortCode);
