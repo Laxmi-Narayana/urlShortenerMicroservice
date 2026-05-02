@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(
@@ -21,8 +22,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class UrlMapping {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+    @GeneratedValue
+    private UUID id;
 
     @Column(name="original_url", nullable = false, columnDefinition = "TEXT")
     private String originalUrl;
@@ -51,6 +52,6 @@ public class UrlMapping {
     }
 
     @Column(name = "user_id", nullable = false)
-    private Long userId;
+    private String userId;
 
 }

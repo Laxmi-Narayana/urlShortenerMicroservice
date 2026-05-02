@@ -15,7 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-@RestController()
+@RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
 public class UrlMappingController {
@@ -23,47 +23,91 @@ public class UrlMappingController {
     private final UrlMappingService urlMappingService;
     private final ClickCountService clickCountService;
 
-    @GetMapping("/{shortCode}")
+    // 🔓 PUBLIC REDIRECT
+    @GetMapping("/redirect/{shortCode}")
     public ResponseEntity<Void> redirect(@PathVariable String shortCode) {
-        UrlMappingDTO urlMappingDTO = urlMappingService.getUrlMappingByShortCode(shortCode);
-//        urlMappingService.incrementClickCount(shortCode);
+
+        UrlMappingDTO dto = urlMappingService.getPublicUrl(shortCode);
         clickCountService.increment(shortCode);
-        return ResponseEntity.status(HttpStatus.FOUND)
-                .header("Location", urlMappingDTO.getOriginalUrl())
+
+        return ResponseEntity.status(HttpStatus.TEMPORARY_REDIRECT)
+                .header("Location", dto.getOriginalUrl())
                 .build();
     }
 
-    @GetMapping("/public/urls/{shortCode}")
-    public ResponseEntity<UrlMappingDTO> getUrl(@PathVariable String shortCode) {
-        UrlMappingDTO dto = urlMappingService.getUrlMappingByShortCode(shortCode);
-        return ResponseEntity.ok(dto);
+    // 🔐 GET SINGLE (PRIVATE)
+    @GetMapping("/urls/{shortCode}")
+    public ResponseEntity<UrlMappingDTO> getUrl(
+            @AuthenticationPrincipal AuthUserDTO user,
+            @PathVariable String shortCode) {
+
+        if (user == null) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        return ResponseEntity.ok(
+                urlMappingService.getUserUrl(user.getUserId(), shortCode)
+        );
     }
 
+    // 🔐 CREATE
     @PostMapping("/urls")
     public ResponseEntity<UrlMappingDTO> createShortUrl(
+            @AuthenticationPrincipal AuthUserDTO user,
             @Valid @RequestBody UrlMappingRequest request) {
-        UrlMappingDTO response = urlMappingService.createShortUrl(request);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(response);
+
+        if (user == null) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        UrlMappingDTO response =
+                urlMappingService.createShortUrl(user.getUserId(), request);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    // 🔐 LIST
     @GetMapping("/urls")
     public ResponseEntity<Page<UrlMappingDTO>> getAllUrls(
-            @AuthenticationPrincipal AuthUserDTO authUserDTO,
+            @AuthenticationPrincipal AuthUserDTO user,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
-        return ResponseEntity.ok(urlMappingService.getAllUrls(authUserDTO.getUserId(),page, size));
+
+        if (user == null) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        return ResponseEntity.ok(
+                urlMappingService.getAllUrls(user.getUserId(), page, size)
+        );
     }
 
+    // 🔐 DELETE
     @DeleteMapping("/urls/{shortCode}")
-    public ResponseEntity<Void> deleteUrl(@PathVariable String shortCode) {
-        urlMappingService.deleteUrl(shortCode);
-        return ResponseEntity.noContent().build(); // 204
+    public ResponseEntity<Void> deleteUrl(
+            @AuthenticationPrincipal AuthUserDTO user,
+            @PathVariable String shortCode) {
+
+        if (user == null) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        urlMappingService.deleteUrl(user.getUserId(), shortCode);
+        return ResponseEntity.noContent().build();
     }
 
+    // 🔐 STATS
     @GetMapping("/urls/{shortCode}/stats")
-    public ResponseEntity<UrlMappingDTO> getStats(@PathVariable String shortCode) {
-        return ResponseEntity.ok(urlMappingService.getStats(shortCode));
-    }
+    public ResponseEntity<UrlMappingDTO> getStats(
+            @AuthenticationPrincipal AuthUserDTO user,
+            @PathVariable String shortCode) {
 
+        if (user == null) {
+            throw new RuntimeException("Unauthorized");
+        }
+
+        return ResponseEntity.ok(
+                urlMappingService.getStats(user.getUserId(), shortCode)
+        );
+    }
 }

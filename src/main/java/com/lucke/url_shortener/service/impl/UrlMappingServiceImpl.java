@@ -14,12 +14,9 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
-import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -32,123 +29,129 @@ public class UrlMappingServiceImpl implements UrlMappingService {
     @Value("${app.base-url}")
     private String baseUrl;
 
-    private final UrlMappingRepository urlMappingRepository;
+    private final UrlMappingRepository repository;
     private final ClickCountService clickCountService;
 
+    // ===================== GET =====================
     @Override
     @Transactional
     @Cacheable(value = "urlCache", key = "#shortCode")
-    public UrlMappingDTO getUrlMappingByShortCode(String shortCode) {
-        log.debug("Cache Miss - fetching from DB for shortCode: {}", shortCode);
+    public UrlMappingDTO getPublicUrl(String shortCode) {
 
-        UrlMapping urlMapping = urlMappingRepository.findByShortCode(shortCode)
-                .orElseThrow(() -> new UrlNotFoundException("short code doesn't exist"));
+        UrlMapping url = repository.findByShortCode(shortCode)
+                .orElseThrow(() -> new UrlNotFoundException("Short code not found"));
 
-        if(isExpired(urlMapping)) {
-            throw new UrlExpiredException("URL has expired");
+        if (isExpired(url)) {
+            throw new UrlExpiredException("URL expired");
         }
 
-        return toDTO(urlMapping);
+        return toDTO(url);
     }
 
-    private boolean isExpired(UrlMapping urlMapping) {
-        return urlMapping.getExpiresAt() != null &&
-                urlMapping.getExpiresAt().isBefore(LocalDateTime.now());
+    // ===================== GET =====================
+    @Override
+    @Transactional
+    @Cacheable(value = "urlCache", key = "#userId + '_' + #shortCode")
+    public UrlMappingDTO getUserUrl(String userId, String shortCode) {
+
+        UrlMapping url = repository.findByUserIdAndShortCode(userId,shortCode)
+                .orElseThrow(() -> new UrlNotFoundException("Short code not found"));
+
+        if (isExpired(url)) {
+            throw new UrlExpiredException("URL expired");
+        }
+
+        return toDTO(url);
     }
 
-    private UrlMappingDTO toDTO(UrlMapping urlMapping) {
+    private boolean isExpired(UrlMapping url) {
+        return url.getExpiresAt() != null &&
+                url.getExpiresAt().isBefore(LocalDateTime.now());
+    }
+
+    private UrlMappingDTO toDTO(UrlMapping url) {
         return UrlMappingDTO.builder()
-                .originalUrl(urlMapping.getOriginalUrl())
-                .shortCode(urlMapping.getShortCode())
-                .shortUrl(baseUrl + "/api/v1/" + urlMapping.getShortCode())
-                .createdAt(urlMapping.getCreatedAt())
-                .expiresAt(urlMapping.getExpiresAt())
-                .clickCount(urlMapping.getClickCount())
+                .originalUrl(url.getOriginalUrl())
+                .shortCode(url.getShortCode())
+                .shortUrl(baseUrl + "/api/v1/redirect/" + url.getShortCode())
+                .createdAt(url.getCreatedAt())
+                .expiresAt(url.getExpiresAt())
+                .clickCount(url.getClickCount())
                 .build();
     }
 
+    // ===================== CREATE =====================
     @Override
     @Transactional
     @CachePut(value = "urlCache", key = "#result.shortCode")
-    public UrlMappingDTO createShortUrl(UrlMappingRequest request) {
+    public UrlMappingDTO createShortUrl(String userId, UrlMappingRequest request) {
 
-        String customAlias = request.getCustomAlias();
+        String alias = request.getCustomAlias();
 
-        if(customAlias != null && !customAlias.isBlank()) {
-            if(urlMappingRepository.existsByShortCode(customAlias)) {
-                throw new AliasAlreadyExistsException("Alias '"+customAlias+"' is already taken");
-            }
+        if (alias != null && !alias.isBlank() &&
+                repository.existsByShortCode(alias)) {
+            throw new AliasAlreadyExistsException("Alias already exists");
         }
 
-        Long currentUserId;
-        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
-        if (principal instanceof Long) {
-            currentUserId = (Long) principal;
-        } else {
-            // If it's a String (username), we might need to convert it or log an error
-            // This is a safety net
-            currentUserId = Long.parseLong(principal.toString());
-        }
-        System.out.println(currentUserId);
         UrlMapping entity = new UrlMapping();
-        entity.setUserId(currentUserId);
+        entity.setUserId(userId);
         entity.setOriginalUrl(request.getOriginalUrl());
         entity.setExpiresAt(
-                request.getExpiresAt()!=null
+                request.getExpiresAt() != null
                         ? request.getExpiresAt()
                         : LocalDateTime.now().plusDays(30)
         );
-        entity.setCustomAlias(customAlias != null && !customAlias.isBlank());
-        if(customAlias != null && !customAlias.isBlank()) {
-            entity.setShortCode(customAlias);
-            urlMappingRepository.save(entity);
-        }
-        else {
-            UrlMapping saved = urlMappingRepository.save(entity);
-            String shortCode = Base62Encoder.encode(saved.getId());
-            saved.setShortCode(shortCode);
-            urlMappingRepository.save(saved);
+
+        if (alias != null && !alias.isBlank()) {
+            entity.setShortCode(alias);
+            repository.save(entity);
+        } else {
+            UrlMapping saved = repository.save(entity);
+            String code = Base62Encoder.encode(saved.getId());
+            saved.setShortCode(code);
+            repository.save(saved);
             entity = saved;
         }
 
-        log.info("Created short URL: {} -> {}",entity.getShortCode(), entity.getOriginalUrl());
         return toDTO(entity);
     }
 
+    // ===================== DELETE =====================
     @Override
     @Transactional
-    public void incrementClickCount(String shortCode) {
-        urlMappingRepository.incrementClickCount(shortCode);
+    @CacheEvict(value = "urlCache", allEntries = true)
+    public void deleteUrl(String userId, String shortCode) {
+
+        UrlMapping url = repository.findByUserIdAndShortCode(userId, shortCode)
+                .orElseThrow(() -> new UrlNotFoundException("URL not found or not owned by user"));
+
+        repository.delete(url);
     }
 
+    // ===================== LIST =====================
     @Override
-    @Transactional
-    @CacheEvict(value = "urlCache", key = "#shortCode")
-    public void deleteUrl(String shortCode) {
-        urlMappingRepository.findByShortCode(shortCode)
-                .ifPresent(urlMappingRepository::delete);
-
-    }
-
-    @Override
-    public Page<UrlMappingDTO> getAllUrls(Long userId,int page, int size) {
-        return urlMappingRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
+    public Page<UrlMappingDTO> getAllUrls(String userId, int page, int size) {
+        return repository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
                 .map(this::toDTO);
     }
 
+    // ===================== STATS =====================
     @Override
-    public UrlMappingDTO getStats(String shortCode) {
-        UrlMappingDTO cached = getUrlMappingByShortCode(shortCode); // uses cache
+    public UrlMappingDTO getStats(String userId, String shortCode) {
+
+        UrlMapping url = repository.findByUserIdAndShortCode(userId, shortCode)
+                .orElseThrow(() -> new UrlNotFoundException("URL not found or unauthorized"));
+
         long buffered = clickCountService.getBufferedCount(shortCode);
-        long liveCount = cached.getClickCount() + buffered;
+        long liveCount = url.getClickCount() + buffered;
 
         return UrlMappingDTO.builder()
-                .originalUrl(cached.getOriginalUrl())
-                .shortCode(cached.getShortCode())
-                .shortUrl(cached.getShortUrl())
-                .createdAt(cached.getCreatedAt())
-                .expiresAt(cached.getExpiresAt())
-                .clickCount(liveCount)   // real-time total
+                .originalUrl(url.getOriginalUrl())
+                .shortCode(url.getShortCode())
+                .shortUrl(baseUrl + "/api/v1/redirect/" + shortCode)
+                .createdAt(url.getCreatedAt())
+                .expiresAt(url.getExpiresAt())
+                .clickCount(liveCount)
                 .build();
     }
 }

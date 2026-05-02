@@ -22,11 +22,11 @@ public class ClickSyncScheduler {
     private final UrlMappingRepository urlMappingRepository;
     private final CacheManager cacheManager;
 
-    @Scheduled(fixedDelay = 120_000) // every 2 minutes
+    @Scheduled(fixedDelay = 30_000) // every 30 seconds
     @Transactional
     public void flushClickCountsToDb() {
         Set<String> keys = stringRedisTemplate.keys(CLICK_KEY_PREFIX + "*");
-        if (keys == null || keys.isEmpty()) return;
+        if (keys.isEmpty()) return;
 
         log.info("Flushing click counts for {} short codes", keys.size());
 

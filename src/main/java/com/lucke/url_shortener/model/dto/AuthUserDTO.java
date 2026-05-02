@@ -12,6 +12,6 @@ import java.io.Serializable;
 @AllArgsConstructor
 @Getter
 public class AuthUserDTO implements Serializable {
-    private Long userId;
+    private String userId;
     private String username;
 }

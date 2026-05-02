@@ -47,16 +47,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .getPayload();
 
                 String username = claims.getSubject();
-                Object userIdObj = claims.get("userId");
-                Long userId = null;
-
-                if (userIdObj != null) {
-                    if (userIdObj instanceof Number) {
-                        userId = ((Number) userIdObj).longValue();
-                    } else {
-                        userId = Long.parseLong(userIdObj.toString());
-                    }
-                }
+                String userId = claims.get("userId",String.class);
 
                 System.out.println("FetchedUserId from claims: "+userId);
                 if (username != null && userId != null
@@ -76,6 +67,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().setAuthentication(auth);
                 }
             } catch (Exception e) {
+                System.out.println("JWT Parse failed: "+e.getClass().getName());
                 SecurityContextHolder.clearContext();
             }
         }
